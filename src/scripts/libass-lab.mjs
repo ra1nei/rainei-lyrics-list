@@ -23,6 +23,8 @@ let engine = null;
 let activeTrack = '';
 let noticeTimer = 0;
 let sourceVersion = 0;
+let searchTimer = 0;
+let searchVersion = 0;
 
 function setNotice(message, isError = false) {
   notice.textContent = message;
@@ -161,15 +163,20 @@ function showSearchResults(items, covers = new Map()) {
   }
 }
 
-form.addEventListener('submit', async event => {
-  event.preventDefault();
+async function runSearch() {
   const term = query.value.trim();
-  if (term.length < 2) return;
+  const version = ++searchVersion;
+  if (term.length < 2) {
+    results.replaceChildren();
+    searchStatus.textContent = 'Nhập ít nhất 2 ký tự để tìm trên kara.moe.';
+    return;
+  }
   searchStatus.textContent = 'Đang tìm trên kara.moe…';
   results.replaceChildren();
   try {
     if (KID_PATTERN.test(term)) {
       const kara = await jsonRequest(`${API}/karas/${encodeURIComponent(term)}`);
+      if (version !== searchVersion) return;
       showSearchResults([kara]);
       searchStatus.textContent = 'Tìm thấy bài theo KID.';
       return;
@@ -184,6 +191,7 @@ form.addEventListener('submit', async event => {
       const params = new URLSearchParams({ filter, from: '0', size: '100' });
       return jsonRequest(`${API}/karas/search?${params}`);
     }));
+    if (version !== searchVersion) return;
     const itemsByKid = new Map(payloads.flatMap(payload => payload.content || []).map(kara => [kara.kid, kara]));
     const items = filterKaraResults([...itemsByKid.values()], parsed)
       .sort((left, right) => {
@@ -192,11 +200,33 @@ form.addEventListener('submit', async event => {
         return Number(rightSeries) - Number(leftSeries) || resultTitle(left).localeCompare(resultTitle(right));
       });
     const covers = await fetchAnimeCovers(items);
+    if (version !== searchVersion) return;
     showSearchResults(items, covers);
     searchStatus.textContent = items.length ? `Có ${items.length} kết quả${parsed.categories.size ? ` · ${[...parsed.categories].join('/')}` : ''}. Chọn một bài để lấy video và subtitle timing.` : 'Không tìm thấy kết quả phù hợp. Thử tựa bài, tên anime hoặc OP/ED/insert.';
   } catch (error) {
+    if (version !== searchVersion) return;
     searchStatus.textContent = error.message || 'Không thể kết nối kara.moe.';
   }
+}
+
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  clearTimeout(searchTimer);
+  void runSearch();
+});
+
+query.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  // Invalidate any in-flight request immediately so older results cannot replace
+  // results for the newer text while the debounce timer is running.
+  searchVersion++;
+  if (query.value.trim().length < 2) {
+    results.replaceChildren();
+    searchStatus.textContent = 'Nhập ít nhất 2 ký tự để tìm trên kara.moe.';
+    return;
+  }
+  searchStatus.textContent = 'Đang chờ bạn nhập…';
+  searchTimer = setTimeout(() => void runSearch(), 350);
 });
 
 function assTime(seconds) {
