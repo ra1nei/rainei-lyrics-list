@@ -40,7 +40,7 @@ function normalizeSearchText(value = '') {
 const categoryAliases = new Map([
   ['op', 'OP'], ['opening', 'OP'], ['openings', 'OP'],
   ['ed', 'ED'], ['ending', 'ED'], ['endings', 'ED'],
-  ['in', 'IN'], ['ins', 'IN'], ['insert', 'IN'], ['inserts', 'IN'], ['insertion', 'IN'],
+  ['in', 'INS'], ['ins', 'INS'], ['insert', 'INS'], ['inserts', 'INS'], ['insertion', 'INS'], ['insert song', 'INS'],
 ]);
 
 function searchableText(kara) {
@@ -90,7 +90,10 @@ export async function searchKara(term, fetcher = fetch) {
     const text = searchableText(kara);
     if (!textWords.every(word => text.includes(word))) return false;
     if (!categories.size) return true;
-    const types = new Set((kara.songtypes || []).flatMap(tag => [tag.name, tag.short, tag.karafile_tag]).filter(Boolean).map(value => normalizeSearchText(value).toUpperCase()));
+    const types = new Set((kara.songtypes || []).flatMap(tag => [tag.name, tag.short, tag.karafile_tag]).filter(Boolean).map(value => {
+      const normalized = normalizeSearchText(value);
+      return categoryAliases.get(normalized) || normalized.toUpperCase();
+    }));
     return [...categories].some(category => types.has(category));
   }).sort((left, right) => {
     const phrase = textWords.join(' ');

@@ -5,10 +5,10 @@ import wasmWorkerUrl from 'jassub/dist/wasm/jassub-worker.js?url';
 import modernWasmUrl from 'jassub/dist/wasm/jassub-worker-modern.wasm?url';
 import modernWasmWorkerUrl from 'jassub/dist/wasm/jassub-worker-modern.js?url';
 import defaultFontUrl from 'jassub/dist/default.woff2?url';
+import { searchKara } from '../lib/kara-api.mjs';
 
 const API = 'https://kara.moe/api';
 const DOWNLOADS = 'https://kara.moe/downloads';
-const KID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const $ = selector => document.querySelector(selector);
 const form = $('#kara-search');
 const query = $('#kara-query');
@@ -42,44 +42,6 @@ function resultTitle(kara) {
 function mediaKind(filename = '') {
   const extension = filename.split('.').pop()?.toLowerCase();
   return ['mp4', 'webm', 'ogv', 'mov'].includes(extension) ? 'video' : ['mp3', 'm4a', 'ogg', 'flac', 'wav'].includes(extension) ? 'audio' : 'media';
-}
-
-function normalizeSearchText(value = '') {
-  return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-}
-
-const categoryAliases = new Map([
-  ['op', 'OP'], ['opening', 'OP'], ['openings', 'OP'],
-  ['ed', 'ED'], ['ending', 'ED'], ['endings', 'ED'],
-  ['in', 'IN'], ['ins', 'IN'], ['insert', 'IN'], ['inserts', 'IN'], ['insertion', 'IN'],
-]);
-
-function parseSearch(term) {
-  const words = normalizeSearchText(term).split(/\s+/).filter(Boolean);
-  const categories = new Set(words.map(word => categoryAliases.get(word)).filter(Boolean));
-  const textWords = words.filter(word => !categoryAliases.has(word));
-  return { categories, textWords };
-}
-
-function searchableKaraText(kara) {
-  return normalizeSearchText([
-    kara.songname,
-    ...Object.values(kara.titles || {}),
-    ...(kara.titles_aliases || []),
-    ...(kara.series || []).flatMap(tag => [tag.name, tag.short]),
-    ...(kara.franchises || []).flatMap(tag => [tag.name, tag.short]),
-    ...(kara.songtypes || []).flatMap(tag => [tag.name, tag.short, tag.karafile_tag]),
-  ].filter(Boolean).join(' '));
-}
-
-function filterKaraResults(items, parsed) {
-  return items.filter(kara => {
-    const searchText = searchableKaraText(kara);
-    if (!parsed.textWords.every(word => searchText.includes(word))) return false;
-    if (!parsed.categories.size) return true;
-    const types = new Set((kara.songtypes || []).flatMap(tag => [tag.name, tag.short, tag.karafile_tag]).filter(Boolean).map(value => normalizeSearchText(value).toUpperCase()));
-    return [...parsed.categories].some(category => types.has(category));
-  });
 }
 
 function mediaURL(filename) {
@@ -174,35 +136,12 @@ async function runSearch() {
   searchStatus.textContent = 'Đang tìm trên kara.moe…';
   results.replaceChildren();
   try {
-    if (KID_PATTERN.test(term)) {
-      const kara = await jsonRequest(`${API}/karas/${encodeURIComponent(term)}`);
-      if (version !== searchVersion) return;
-      showSearchResults([kara]);
-      searchStatus.textContent = 'Tìm thấy bài theo KID.';
-      return;
-    }
-    const parsed = parseSearch(term);
-    if (!parsed.textWords.length) throw new Error('Nhập thêm tên anime hoặc tựa bài để tìm theo thể loại.');
-
-    // Search the whole phrase and its individual words so anime and song titles
-    // can appear in either order (and in different language fields).
-    const searchTerms = [...new Set([parsed.textWords.join(' '), ...parsed.textWords])].slice(0, 5);
-    const payloads = await Promise.all(searchTerms.map(async filter => {
-      const params = new URLSearchParams({ filter, from: '0', size: '100' });
-      return jsonRequest(`${API}/karas/search?${params}`);
-    }));
+    const items = await searchKara(term);
     if (version !== searchVersion) return;
-    const itemsByKid = new Map(payloads.flatMap(payload => payload.content || []).map(kara => [kara.kid, kara]));
-    const items = filterKaraResults([...itemsByKid.values()], parsed)
-      .sort((left, right) => {
-        const leftSeries = [...(left.series || []), ...(left.franchises || [])].some(tag => parsed.textWords.join(' ').includes(normalizeSearchText(tag.name)));
-        const rightSeries = [...(right.series || []), ...(right.franchises || [])].some(tag => parsed.textWords.join(' ').includes(normalizeSearchText(tag.name)));
-        return Number(rightSeries) - Number(leftSeries) || resultTitle(left).localeCompare(resultTitle(right));
-      });
     const covers = await fetchAnimeCovers(items);
     if (version !== searchVersion) return;
     showSearchResults(items, covers);
-    searchStatus.textContent = items.length ? `Có ${items.length} kết quả${parsed.categories.size ? ` · ${[...parsed.categories].join('/')}` : ''}. Chọn một bài để lấy video và subtitle timing.` : 'Không tìm thấy kết quả phù hợp. Thử tựa bài, tên anime hoặc OP/ED/insert.';
+    searchStatus.textContent = items.length ? `Có ${items.length} kết quả. Chọn một bài để lấy video và subtitle timing.` : 'Không tìm thấy kết quả phù hợp. Thử tựa bài, tên anime hoặc OP/ED/insert.';
   } catch (error) {
     if (version !== searchVersion) return;
     searchStatus.textContent = error.message || 'Không thể kết nối kara.moe.';
