@@ -15,6 +15,9 @@ body .song-ass-label { position: relative; cursor: pointer; overflow: hidden; }\
 body .song-ass-source { color: var(--accent); font-size: 11px; }
 body .song-preview-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 7px; background: #05080d; }
 body .song-preview-video { display: block; width: 100%; height: 100%; object-fit: contain; }
+body .song-preview-frame:fullscreen { width: 100vw; height: 100vh; max-height: none; aspect-ratio: auto; display: grid; place-items: center; border-radius: 0; background: #000; }
+body .song-preview-frame:fullscreen > .song-preview-video { width: 100vw; height: 100vh; max-height: 100vh; }
+body .song-preview-frame:fullscreen > .JASSUB { z-index: 2; }
 body .song-preview-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; color: var(--muted); text-align: center; font-size: 12px; background: #080e18; }
 body .song-preview-empty[hidden] { display: none; }
 @media(max-width:760px) {

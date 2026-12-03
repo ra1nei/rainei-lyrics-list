@@ -38,6 +38,7 @@ function navigateAdminSeries(entry, replace = false) {
   const method = replace ? 'replaceState' : 'pushState';
   if(entry.id.startsWith('anilist-'))try { sessionStorage.setItem(`rainei-admin-entry:${entry.id}`, JSON.stringify(entry)); } catch { /* The temporary editor still works until navigation. */ }
   history[method]({ adminEntry: structuredClone(entry) }, '', adminSeriesHref(entry.id));
+  renderedRouteKey = location.pathname + location.search;
   renderEditor(entry);
 }
 const seriesHref = id => `${base}/series/${encodeURIComponent(id)}/`;
@@ -460,6 +461,15 @@ function bindSongKaraEditors() {
     block.querySelector('.song-ass-file').addEventListener('change',async event=>{const file=event.target.files?.[0];if(!file)return;const status=block.querySelector('.song-render-status');try{status.textContent='Đang tải ASS lên Supabase…';const path=await store.uploadSongAsset(block.dataset.songId,file,'ass');block.querySelector('[name="assPath"]').value=path;block.querySelector('[name="assPath"]').dispatchEvent(new Event('input',{bubbles:true}));await renderSongAss(block,await file.text(),true);status.textContent=`Đã tải ${file.name} lên · nhớ lưu bài hát để giữ đường dẫn.`;}catch(error){status.textContent=error.message||'Không tải được ASS lên Supabase.';}event.target.value='';});
     fontInput.addEventListener('change',async event=>{const files=[...(event.target.files||[])];if(!files.length)return;const status=block.querySelector('.song-render-status'),pathInput=block.querySelector('[name="fontFiles"]');try{const fonts=JSON.parse(pathInput.value||'[]');status.textContent=`Đang tải ${files.length} font lên Supabase…`;for(const file of files){const path=await store.uploadSongAsset(block.dataset.songId,file,'fonts');const name=file.name.replace(/\.(ttf|otf)$/i,'').replace(/[-_ ]+(regular|book|medium|bold|italic|light|semibold|variable)$/i,'').replace(/([a-z])([A-Z])/g,'$1 $2').trim().toLowerCase();fonts.push({family:name,path,name:file.name});}pathInput.value=JSON.stringify(fonts);pathInput.dispatchEvent(new Event('input',{bubbles:true}));if(block.dataset.assContent)await renderSongAss(block,block.dataset.assContent,true);status.textContent=`Đã tải ${files.length} font lên · nhớ lưu bài hát để giữ đường dẫn.`;}catch(error){status.textContent=error.message||'Không tải được font lên Supabase.';}event.target.value='';});
     block.querySelector('.song-preview-video').addEventListener('seeked',()=>{const engine=songRenderers.get(block.dataset.songId);if(engine)void engine.manualRender(songFrame(block.querySelector('video')),true);});
+    const previewFrame=block.querySelector('.song-preview-frame'),previewVideo=block.querySelector('.song-preview-video');let redirectingFullscreen=false;
+    previewFrame.addEventListener('fullscreenchange',()=>{
+      if(document.fullscreenElement===previewVideo&&!redirectingFullscreen){
+        redirectingFullscreen=true;
+        void document.exitFullscreen().then(()=>previewFrame.requestFullscreen()).catch(error=>console.error('Không thể mở toàn màn hình kèm phụ đề:',error)).finally(()=>{redirectingFullscreen=false;});
+        return;
+      }
+      const engine=songRenderers.get(block.dataset.songId);if(engine)requestAnimationFrame(()=>void engine.resize(true));
+    });
     block.addEventListener('toggle',()=>{if(block.open&&block.querySelector('[name="karaKid"]').value&&!block.dataset.karaLoaded)void restoreSongKara(block);});
     if(block.open&&block.querySelector('[name="karaKid"]').value)void restoreSongKara(block);
   }
