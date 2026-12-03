@@ -240,9 +240,12 @@ async function renderPublicPrincipleAss() {
   if(!video||video.dataset.assRenderer)return;
   const stage=document.createElement('div');stage.className='song-video-stage';video.before(stage);stage.append(video);
   video.setAttribute('controlslist','nofullscreen');
+  video.tabIndex=0;
   const fullscreen=document.createElement('button');fullscreen.type='button';fullscreen.className='song-video-fullscreen';fullscreen.textContent='⛶';fullscreen.setAttribute('aria-label','Toàn màn hình');fullscreen.title='Toàn màn hình';stage.append(fullscreen);
-  fullscreen.addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await stage.requestFullscreen();}catch(error){console.error('Không thể mở toàn màn hình:',error);}});
-  document.addEventListener('fullscreenchange',()=>{const active=songRenderers.get('public:principle');if(active&&document.fullscreenElement===stage)requestAnimationFrame(()=>void active.resize(true));});
+  const toggleFullscreen=async()=>{try{if(document.fullscreenElement===stage)await document.exitFullscreen();else await stage.requestFullscreen();}catch(error){console.error('Không thể mở toàn màn hình:',error);}};
+  fullscreen.addEventListener('click',toggleFullscreen);
+  stage.addEventListener('keydown',event=>{if(event.key.toLowerCase()==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();void toggleFullscreen();}});
+  document.addEventListener('fullscreenchange',()=>{const active=songRenderers.get('public:principle');const isFullscreen=document.fullscreenElement===stage;fullscreen.setAttribute('aria-label',isFullscreen?'Thoát toàn màn hình':'Toàn màn hình');fullscreen.title=isFullscreen?'Thoát toàn màn hình':'Toàn màn hình';if(active)requestAnimationFrame(()=>void active.resize(true));});
   video.dataset.publicAss='https://jseixagjqawddddffwmn.supabase.co/storage/v1/object/public/song-assets/songs/tamako-love-story/principle/INS%20(Principle)%20-%20NCED.ass';
   video.dataset.assRenderer='loading';
   try {
