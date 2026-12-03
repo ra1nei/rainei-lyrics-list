@@ -33,6 +33,13 @@ const base = app.dataset.base;
 const $ = (selector) => main.querySelector(selector);
 const esc = (s = '') => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const href = (params = {}) => { const query=new URLSearchParams(params).toString();return `${base}/${query?`?${query}`:''}`; };
+const adminSeriesHref = (id, extra = {}) => href({ view: 'admin', ...(id ? { series: id } : {}), ...extra });
+function navigateAdminSeries(entry, replace = false) {
+  const method = replace ? 'replaceState' : 'pushState';
+  if(entry.id.startsWith('anilist-'))try { sessionStorage.setItem(`rainei-admin-entry:${entry.id}`, JSON.stringify(entry)); } catch { /* The temporary editor still works until navigation. */ }
+  history[method]({ adminEntry: structuredClone(entry) }, '', adminSeriesHref(entry.id));
+  renderEditor(entry);
+}
 const seriesHref = id => `${base}/series/${encodeURIComponent(id)}/`;
 function seriesIdFromPath(pathname) {
   const prefix=`${base}/series/`;
@@ -236,7 +243,8 @@ function renderDetail(id, preview = false) {
   const songs=source.filter(e=>e.kind==='song'&&e.parent_id===id).sort(compareAlbumSongs);
   const d=entry.data;
   document.title=`${d.title} · Rainei`;
-  main.innerHTML=`${preview?'<div class="preview-label">Xem trước bản nháp · Chỉ quản trị viên đang đăng nhập được xem.</div>':''}<div class="detail-header">${image(d.cover,d.title)}<div><span class="eyebrow">${[animeFormatLabel(d.format),d.year].filter(Boolean).map(esc).join(' · ')}</span><h1>${esc(d.title)}</h1>${d.vietnamese?`<p class="muted detail-vietnamese">${esc(d.vietnamese)}</p>`:''}${d.titles?.native?`<p class="muted detail-native">${esc(d.titles.native)}</p>`:''}${d.sourceUrl?`<a class="link" href="${esc(safeURL(d.sourceUrl))}" target="_blank" rel="noopener noreferrer">Xem trên AniList ↗</a>`:''}</div></div><div class="detail-layout"><section>${songs.map(song=>songHTML(song,songs)).join('')||'<div class="panel empty">Chưa có bài hát.</div>'}</section><aside class="detail-sidebar"><a class="back detail-back" href="${preview?href({view:'admin'}):href()}">← ${preview?'Về quản lý':'Thư viện phim'}</a><nav class="toc panel" aria-label="Danh sách bài hát"><h2 class="eyebrow toc-heading">DANH SÁCH BÀI</h2>${songTOCHTML(songs,d)}</nav></aside></div>`;
+  const adminReturnId = preview ? new URLSearchParams(location.search).get('series') || id : null;
+  main.innerHTML=`${preview?'<div class="preview-label">Xem trước bản nháp · Chỉ quản trị viên đang đăng nhập được xem.</div>':''}<div class="detail-header">${image(d.cover,d.title)}<div><span class="eyebrow">${[animeFormatLabel(d.format),d.year].filter(Boolean).map(esc).join(' · ')}</span><h1>${esc(d.title)}</h1>${d.vietnamese?`<p class="muted detail-vietnamese">${esc(d.vietnamese)}</p>`:''}${d.titles?.native?`<p class="muted detail-native">${esc(d.titles.native)}</p>`:''}${d.sourceUrl?`<a class="link" href="${esc(safeURL(d.sourceUrl))}" target="_blank" rel="noopener noreferrer">Xem trên AniList ↗</a>`:''}</div></div><div class="detail-layout"><section>${songs.map(song=>songHTML(song,songs)).join('')||'<div class="panel empty">Chưa có bài hát.</div>'}</section><aside class="detail-sidebar"><a class="back detail-back" href="${preview?adminSeriesHref(adminReturnId):href()}">← ${preview?'Về chỉnh sửa phim':'Thư viện phim'}</a><nav class="toc panel" aria-label="Danh sách bài hát"><h2 class="eyebrow toc-heading">DANH SÁCH BÀI</h2>${songTOCHTML(songs,d)}</nav></aside></div>`;
 }
 async function bindPublicSongAssets() {
   for(const article of main.querySelectorAll('.song')){
@@ -244,7 +252,7 @@ async function bindPublicSongAssets() {
     const entry=published.find(item=>item.id===id&&item.kind==='song');
     if(!entry)continue;
     const isPrinciple=id==='tamako-love-story/01_movie/02_principle';
-    const assUrl=entry.data.assUrl||(entry.data.assPath?store.publicAssetURL(entry.data.assPath):'');
+    const assUrl=entry.data.assPath?store.publicAssetURL(entry.data.assPath):(entry.data.assUrl||'');
     if(!assUrl)continue;
     const video=article.querySelector('video');if(!video)continue;
     let fonts=[];try{fonts=typeof entry.data.fontFiles==='string'?JSON.parse(entry.data.fontFiles):entry.data.fontFiles||[];}catch{}
@@ -273,7 +281,7 @@ async function bindPublicSongAssets() {
 function renderLogin() {
   syncAdminLogout(false);
   main.innerHTML=`<section class="panel login"><span class="eyebrow">ĐĂNG NHẬP QUẢN LÝ</span><h1>Chào bạn trở lại.</h1><p class="muted">Đăng nhập để thêm phim và quản lý nội dung.</p><form id="login-form">${field('Email','email','','type="email" required autocomplete="username"')}${field('Mật khẩu','password','','type="password" required autocomplete="current-password"')}<button class="btn primary" type="submit">Đăng nhập</button></form></section>`;
-  $('#login-form').addEventListener('submit',e=>{e.preventDefault();task(async()=>{const data=new FormData(e.target);await store.login(data.get('email'),data.get('password'));await loadAdmin();});});
+  $('#login-form').addEventListener('submit',e=>{e.preventDefault();task(async()=>{const data=new FormData(e.target);await store.login(data.get('email'),data.get('password'));await route();});});
 }
 async function loadAdmin() {
   if(!store.signedIn){renderLogin();return;}
@@ -465,7 +473,7 @@ async function selectKaraForSong(block,kid) {
     for(const input of [block.querySelector('[name="video"]'),block.querySelector('[name="karaKid"]'),block.querySelector('[name="artist"]'),typeSelect])input.dispatchEvent(new Event('input',{bubbles:true}));
     block.querySelector('.song-summary-info small').textContent=`${typeSelect.value}${karaArtist(kara)?' · '+karaArtist(kara):''}`;
     block.querySelector('.song-preview-empty').hidden=true;const video=block.querySelector('.song-preview-video');video.src=mediaURL(kara.mediafile);video.load();block.dataset.karaLoaded=kid;
-    const savedAssPath=block.querySelector('[name="assPath"]')?.value;const ass=savedAssPath?{filename:'ASS đã lưu',content:await(await fetch(store.publicAssetURL(savedAssPath))).text()}:await fetchKaraAss(kara);const source=block.querySelector('.song-ass-source');if(ass.filename){source.href=savedAssPath?store.publicAssetURL(savedAssPath):lyricsURL(ass.filename);source.hidden=false;}
+    const savedAssPath=block.querySelector('[name="assPath"]')?.value;let ass;if(savedAssPath){const response=await fetch(store.publicAssetURL(savedAssPath));if(!response.ok)throw new Error(`ASS đã lưu không tải được (${response.status}).`);ass={filename:'ASS đã lưu',content:await response.text()};}else ass=await fetchKaraAss(kara);const source=block.querySelector('.song-ass-source');if(ass.filename){source.href=savedAssPath?store.publicAssetURL(savedAssPath):lyricsURL(ass.filename);source.hidden=false;}
     statusEl.textContent=`${resultTitle(kara)} · ${kara.mediafile}`;
     await new Promise((resolve,reject)=>{if(video.readyState>=1)return resolve();video.addEventListener('loadedmetadata',resolve,{once:true});video.addEventListener('error',()=>reject(new Error('Trình duyệt không phát được video kara.moe.')),{once:true});});
     if(ass.content)await renderSongAss(block,ass.content,true);else block.querySelector('.song-render-status').textContent='Video sẵn sàng · bài này chưa có ASS mặc định; nạp file .ass của bạn.';
@@ -586,7 +594,7 @@ async function handleAction(action,id) {
   }
   if(action==='close-search'){closeAdminSearch();return;}
   if(action==='open-anime'&&animeSelectionMode){if(selectedAnimeIds.has(id))selectedAnimeIds.delete(id);else selectedAnimeIds.add(id);syncAnimeSelection();return;}
-  if(action==='open-anime'){renderEditor(drafts.find(e=>e.id===id)||current);return;}
+  if(action==='open-anime'){const entry=drafts.find(e=>e.id===id)||published.find(e=>e.id===id&&e.kind==='series');if(entry)navigateAdminSeries(entry);return;}
   if(action==='album-add'){
     const existing=readAlbum(false);const entry=drafts.find(e=>e.id===albumSeriesId);
     if(!entry)throw new Error('Lưu thông tin phim trước để thêm bài hát.');
@@ -609,16 +617,16 @@ async function handleAction(action,id) {
     if(drafts.some(e=>e.id===id)){await store.remove(id);drafts=await loadDraftEntries();published=await loadPublicEntries();}
     renderAlbum(entry,pending);notice('Đã xoá bài hát. Các thay đổi khác chưa được lưu.');return;
   }
-  if(action.startsWith('tab-')){filterKind=action.slice(4);renderAdmin();return;}
+  if(action.startsWith('tab-')){filterKind=action.slice(4);history.pushState(null,'',href({view:'admin'}));renderedRouteKey=location.pathname+location.search;renderAdmin();return;}
   if(action==='toggle-view'){viewMode=viewMode==='grid'?'list':'grid';$('#library-grid').classList.toggle('list-view',viewMode==='list');$('[data-action="toggle-view"]').textContent=viewMode==='grid'?'☷ Danh sách':'▦ Lưới';return;}
   if(action==='search-anime'){$('#anilist-search').focus();return;}
   if(action==='run-search'||action==='more-results'){clearTimeout(searchTimer);await runSearch(action==='more-results');return;}
   if(action==='select-anime'){
     const media=currentMedia.find(m=>m.id===Number(id));if(!media)return;
     const existing=drafts.find(e=>e.kind==='series'&&Number(e.data.anilistId)===media.id);
-    renderEditor(existing||{id:`anilist-${media.id}`,kind:'series',parent_id:null,data:selectedAnime(media)});return;
+    navigateAdminSeries(existing||{id:`anilist-${media.id}`,kind:'series',parent_id:null,data:selectedAnime(media)});return;
   }
-  if(action==='edit'){renderEditor(drafts.find(e=>e.id===id));return;}
+  if(action==='edit'){const entry=drafts.find(e=>e.id===id)||published.find(e=>e.id===id&&e.kind==='series');if(entry)navigateAdminSeries(entry);return;}
   if(action==='publish-current'){
     await saveCurrent();await store.publish(current.id);published=await loadPublicEntries();rerenderCurrentAnime();notice('Đã xuất bản. Khách sẽ thấy khi tải lại trang.');return;
   }
@@ -635,7 +643,8 @@ async function handleAction(action,id) {
   }
   if(action==='preview'||action==='preview-current'){
     const entry=drafts.find(e=>e.id===id);if(!entry)return;
-    history.pushState(null,'',href({view:'admin',preview:entry.kind==='series'?entry.id:entry.parent_id}));renderDetail(entry.kind==='series'?entry.id:entry.parent_id,true);if(entry.kind==='song'){const songs=drafts.filter(song=>song.kind==='song'&&song.parent_id===entry.parent_id);document.getElementById(songAnchorId(entry,songs))?.scrollIntoView();}return;
+    const parentId=entry.kind==='series'?entry.id:entry.parent_id;
+    history.pushState({adminEntry:structuredClone(current)},'',adminSeriesHref(parentId,{preview:parentId}));renderDetail(parentId,true);if(entry.kind==='song'){const songs=drafts.filter(song=>song.kind==='song'&&song.parent_id===entry.parent_id);document.getElementById(songAnchorId(entry,songs))?.scrollIntoView();}return;
   }
   if(action==='copy'){const entry=[...drafts,...published].find(e=>e.id===id);await navigator.clipboard.writeText(entry.data.body||'');notice('Đã sao chép lời.');return;}
   if(action==='logout'){await store.logout();await route();return;}
@@ -662,7 +671,13 @@ async function route() {
     if(params.get('view')==='admin'){
       if(!store.signedIn){renderLogin();return;}
       drafts=await loadDraftEntries();if(version!==routeVersion)return;
-      if(params.has('preview'))renderDetail(params.get('preview'),true);else renderAdmin();
+      if(params.has('preview'))renderDetail(params.get('preview'),true);
+      else if(params.has('series')){
+        const seriesId=params.get('series');
+        let transientEntry=null;try{transientEntry=JSON.parse(sessionStorage.getItem(`rainei-admin-entry:${seriesId}`)||'null');}catch{}
+        const entry=drafts.find(item=>item.id===seriesId&&item.kind==='series')||published.find(item=>item.id===seriesId&&item.kind==='series')||(history.state?.adminEntry?.id===seriesId?history.state.adminEntry:null)||(transientEntry?.id===seriesId?transientEntry:null);
+        if(entry)renderEditor(entry);else {history.replaceState(null,'',href({view:'admin'}));renderedRouteKey=location.pathname+location.search;renderAdmin();}
+      }else renderAdmin();
     }else {
       const seriesId=params.get('series')||seriesIdFromPath(location.pathname);
       if(seriesId){renderDetail(seriesId);void bindPublicSongAssets();}else renderLibrary();
@@ -679,7 +694,7 @@ async function route() {
       if(target&&hash!==targetId)history.replaceState(history.state,'',`${location.pathname}${location.search}#${targetId}`);
     }
     const legacySeriesId=params.get('series');
-    if(legacySeriesId){const suffix=location.hash||'';history.replaceState(history.state,'',`${seriesHref(legacySeriesId)}${suffix}`);}
+    if(legacySeriesId&&params.get('view')!=='admin'){const suffix=location.hash||'';history.replaceState(history.state,'',`${seriesHref(legacySeriesId)}${suffix}`);}
   }catch(error){main.innerHTML=`<section class="panel"><h2>Chưa tải được nội dung</h2><p class="error-box">${esc(error.message)}</p><a class="btn" href="${href({view:'admin'})}">Mở quản lý / đăng nhập</a></section>`;}
 }
 document.addEventListener('click',e=>{
@@ -688,7 +703,7 @@ document.addEventListener('click',e=>{
   if(!e.target.closest('.entry-context-menu'))closeEntryContextMenu();
   if($('#anilist-dropdown')&&!e.target.closest('.admin-search-sticky'))closeAdminSearch();
   main.querySelectorAll('details.admin-options[open]').forEach(menu=>{if(!e.target.closest('.admin-options')||e.target.closest('[data-action]'))menu.removeAttribute('open');});
-  const action=e.target.closest('[data-action]');if(action){if(dirty&&['tab-series','open-anime','select-anime','edit','logout','import'].includes(action.dataset.action)&&!confirm('Bỏ các thay đổi chưa lưu?'))return;task(()=>handleAction(action.dataset.action,action.dataset.id));return;}
+  const action=e.target.closest('[data-action]');if(action){if(dirty&&['tab-series','open-anime','select-anime','edit','logout','import','preview'].includes(action.dataset.action)&&!confirm('Bỏ các thay đổi chưa lưu?'))return;task(()=>handleAction(action.dataset.action,action.dataset.id));return;}
   const link=e.target.closest('a');if(!link||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||link.target||link.hasAttribute('download'))return;
   const url=new URL(link.href);if(url.origin!==location.origin||url.pathname!==`${base}/`||url.hash)return;
   if(dirty&&!confirm('Bỏ các thay đổi chưa lưu?')){e.preventDefault();return;}
