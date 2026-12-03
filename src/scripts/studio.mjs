@@ -435,6 +435,42 @@ function renderAlbum(entry, rows, openIds=new Set()) {
   });
   syncPublishSelection();
 }
+function bindSongPlayer(block,video,frame,controls) {
+  const play=controls.querySelector('[data-player="play"]'),seek=controls.querySelector('[data-player="seek"]');
+  const current=controls.querySelector('[data-player="current"]'),duration=controls.querySelector('[data-player="duration"]');
+  const volume=controls.querySelector('[data-player="volume"]'),volumeLevel=controls.querySelector('[data-player="volume-level"]');
+  const more=controls.querySelector('[data-player="more"]'),menu=controls.querySelector('[data-player="menu"]');
+  const formatTime=value=>{if(!Number.isFinite(value))return '0:00';const mins=Math.floor(value/60),secs=Math.floor(value%60);return `${mins}:${String(secs).padStart(2,'0')}`;};
+  const sync=()=>{
+    const ready=Number.isFinite(video.duration)&&video.duration>0;controls.hidden=!ready;seek.disabled=!ready;
+    current.textContent=formatTime(video.currentTime);duration.textContent=formatTime(video.duration);
+    const progress=ready?Math.min(100,video.currentTime/video.duration*100):0;
+    seek.value=String(Math.round(progress*10));seek.style.setProperty('--seek-progress',`${progress}%`);
+    const isMuted=video.muted||video.volume===0;volume.setAttribute('aria-label',isMuted?'Bật tiếng':'Tắt tiếng');
+    volume.querySelector('svg').classList.toggle('is-muted',isMuted);volumeLevel.value=String(isMuted?0:video.volume);
+    play.innerHTML=video.paused?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm7 0h4v14h-4z"/></svg>';
+    play.setAttribute('aria-label',video.paused?'Phát video':'Tạm dừng video');play.title=video.paused?'Phát':'Tạm dừng';
+  };
+  const togglePlay=()=>{if(video.paused)void video.play().catch(()=>{});else video.pause();};
+  play.addEventListener('click',togglePlay);
+  video.addEventListener('click',togglePlay);
+  for(const type of ['loadedmetadata','durationchange','timeupdate','play','pause','ended','volumechange'])video.addEventListener(type,sync);
+  seek.addEventListener('input',()=>{if(Number.isFinite(video.duration))video.currentTime=Number(seek.value)/1000*video.duration;});
+  volume.addEventListener('click',()=>{video.muted=!video.muted;if(!video.muted&&video.volume===0)video.volume=0.8;sync();});
+  volumeLevel.addEventListener('input',()=>{video.volume=Number(volumeLevel.value);video.muted=video.volume===0;sync();});
+  more.addEventListener('click',()=>{menu.hidden=!menu.hidden;more.setAttribute('aria-expanded',String(!menu.hidden));});
+  menu.querySelectorAll('[data-rate]').forEach(option=>option.addEventListener('click',()=>{
+    video.playbackRate=Number(option.dataset.rate);menu.querySelectorAll('[data-rate]').forEach(item=>item.setAttribute('aria-pressed',String(item===option)));
+    menu.hidden=true;more.setAttribute('aria-expanded','false');
+  }));
+  video.addEventListener('keydown',event=>{
+    if(event.key.toLowerCase()==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();if(document.fullscreenElement===frame)void document.exitFullscreen();else void frame.requestFullscreen().catch(()=>{});}
+    else if(event.key===' '){event.preventDefault();togglePlay();}
+    else if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();video.currentTime=Math.max(0,Math.min(video.duration||0,video.currentTime+(event.key==='ArrowLeft'?-5:5)));}
+    else if(event.key==='ArrowUp'||event.key==='ArrowDown'){event.preventDefault();video.volume=Math.max(0,Math.min(1,video.volume+(event.key==='ArrowUp'?0.05:-0.05)));video.muted=video.volume===0;sync();}
+  });
+  sync();
+}
 function bindSongKaraEditors() {
   for(const block of main.querySelectorAll('details[data-song-id]')) {
     const entry=albumRows.find(song=>song.id===block.dataset.songId);
@@ -445,7 +481,17 @@ function bindSongKaraEditors() {
       if(!block.querySelector(`[name="${name}"]`)){const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;block.querySelector('.song-editor-body').append(input);}
     }
     if(principle){const kid=block.querySelector('[name="karaKid"]');if(kid&&!kid.value)kid.value='9eb53354-4c30-4af5-aea4-336c9fe9d8e7';}
-    const fontLabel=document.createElement('label');fontLabel.className='btn small song-font-label';fontLabel.textContent='Nạp font';const fontInput=document.createElement('input');fontInput.type='file';fontInput.accept='.ttf,.otf,font/ttf,font/otf';fontInput.multiple=true;fontInput.hidden=true;fontInput.className='song-font-files';fontLabel.append(fontInput);block.querySelector('.song-preview-head').append(fontLabel);
+    const assInput=block.querySelector('.song-ass-file'),fontInput=block.querySelector('.song-font-files');
+    const assPath=block.querySelector('[name="assPath"]').value;
+    const assName=path=>decodeURIComponent(String(path||'').split('/').at(-1)||'');
+    const updateAssetNames=()=>{
+      block.querySelector('.song-ass-file-name').textContent=assPath?assName(assPath):'Chưa có file ASS';
+      let fonts=[];try{fonts=JSON.parse(block.querySelector('[name="fontFiles"]').value||'[]');}catch{}
+      block.querySelector('.song-font-file-name').textContent=fonts.length?`${fonts.length} font · ${fonts.map(font=>font.name||assName(font.path)).join(', ')}`:'Chưa có font riêng';
+    };
+    updateAssetNames();
+    block.querySelector('.song-ass-trigger').addEventListener('click',()=>assInput.click());
+    block.querySelector('.song-font-trigger').addEventListener('click',()=>fontInput.click());
     const searchForm=block.querySelector('.song-kara-search'), searchInput=searchForm.querySelector('input'), results=block.querySelector('.song-kara-results');
     let searchTimer=0,searchVersion=0;
     const runSearch=async()=>{
@@ -458,21 +504,20 @@ function bindSongKaraEditors() {
     searchInput.addEventListener('input',()=>{clearTimeout(searchTimer);searchVersion++;if(searchInput.value.trim().length<2){results.hidden=true;block.querySelector('.song-kara-status').textContent='Nhập ít nhất 2 ký tự để tìm trên kara.moe.';return;}block.querySelector('.song-kara-status').textContent='';searchTimer=setTimeout(()=>void runSearch(),400);});
     searchInput.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();clearTimeout(searchTimer);void runSearch();}});
     results.addEventListener('click',event=>{const result=event.target.closest('[data-kid]');if(result)void selectKaraForSong(block,result.dataset.kid);});
-    block.querySelector('.song-ass-file').addEventListener('change',async event=>{const file=event.target.files?.[0];if(!file)return;const status=block.querySelector('.song-render-status');try{status.textContent='Đang tải ASS lên Supabase…';const path=await store.uploadSongAsset(block.dataset.songId,file,'ass');block.querySelector('[name="assPath"]').value=path;block.querySelector('[name="assPath"]').dispatchEvent(new Event('input',{bubbles:true}));await renderSongAss(block,await file.text(),true);status.textContent=`Đã tải ${file.name} lên · nhớ lưu bài hát để giữ đường dẫn.`;}catch(error){status.textContent=error.message||'Không tải được ASS lên Supabase.';}event.target.value='';});
-    fontInput.addEventListener('change',async event=>{const files=[...(event.target.files||[])];if(!files.length)return;const status=block.querySelector('.song-render-status'),pathInput=block.querySelector('[name="fontFiles"]');try{const fonts=JSON.parse(pathInput.value||'[]');status.textContent=`Đang tải ${files.length} font lên Supabase…`;for(const file of files){const path=await store.uploadSongAsset(block.dataset.songId,file,'fonts');const name=file.name.replace(/\.(ttf|otf)$/i,'').replace(/[-_ ]+(regular|book|medium|bold|italic|light|semibold|variable)$/i,'').replace(/([a-z])([A-Z])/g,'$1 $2').trim().toLowerCase();fonts.push({family:name,path,name:file.name});}pathInput.value=JSON.stringify(fonts);pathInput.dispatchEvent(new Event('input',{bubbles:true}));if(block.dataset.assContent)await renderSongAss(block,block.dataset.assContent,true);status.textContent=`Đã tải ${files.length} font lên · nhớ lưu bài hát để giữ đường dẫn.`;}catch(error){status.textContent=error.message||'Không tải được font lên Supabase.';}event.target.value='';});
+    assInput.addEventListener('change',async event=>{const file=event.target.files?.[0];if(!file)return;const status=block.querySelector('.song-render-status');try{status.textContent='Đang tải ASS lên Supabase…';const path=await store.uploadSongAsset(block.dataset.songId,file,'ass');block.querySelector('[name="assPath"]').value=path;block.querySelector('[name="assPath"]').dispatchEvent(new Event('input',{bubbles:true}));block.querySelector('.song-ass-file-name').textContent=file.name;await renderSongAss(block,await file.text(),true);status.textContent=`Đã nạp ${file.name} · nhớ lưu bài hát để giữ đường dẫn.`;}catch(error){status.textContent=error.message||'Không tải được ASS lên Supabase.';}event.target.value='';});
+    fontInput.addEventListener('change',async event=>{const files=[...(event.target.files||[])];if(!files.length)return;const status=block.querySelector('.song-render-status'),pathInput=block.querySelector('[name="fontFiles"]');try{const fonts=JSON.parse(pathInput.value||'[]');status.textContent=`Đang tải ${files.length} font lên Supabase…`;for(const file of files){const path=await store.uploadSongAsset(block.dataset.songId,file,'fonts');const name=file.name.replace(/\.(ttf|otf)$/i,'').replace(/[-_ ]+(regular|book|medium|bold|italic|light|semibold|variable)$/i,'').replace(/([a-z])([A-Z])/g,'$1 $2').trim().toLowerCase();fonts.push({family:name,path,name:file.name});}pathInput.value=JSON.stringify(fonts);pathInput.dispatchEvent(new Event('input',{bubbles:true}));updateAssetNames();if(block.dataset.assContent)await renderSongAss(block,block.dataset.assContent,true);status.textContent=`Đã nạp ${files.length} font · nhớ lưu bài hát để giữ đường dẫn.`;}catch(error){status.textContent=error.message||'Không tải được font lên Supabase.';}event.target.value='';});
     block.querySelector('.song-preview-video').addEventListener('seeked',()=>{const engine=songRenderers.get(block.dataset.songId);if(engine)void engine.manualRender(songFrame(block.querySelector('video')),true);});
-    const previewFrame=block.querySelector('.song-preview-frame'),previewVideo=block.querySelector('.song-preview-video');
-    previewVideo.controlsList='nofullscreen';
-    const fullscreenButton=document.createElement('button');fullscreenButton.type='button';fullscreenButton.className='btn small song-preview-fullscreen';fullscreenButton.textContent='⛶';fullscreenButton.setAttribute('aria-label','Toàn màn hình');fullscreenButton.title='Toàn màn hình';
-    block.querySelector('.song-preview-head').append(fullscreenButton);
+    const previewFrame=block.querySelector('.song-preview-frame'),previewVideo=block.querySelector('.song-preview-video'),player=block.querySelector('.song-player-controls');
+    const fullscreenButton=player.querySelector('[data-player="fullscreen"]');
     fullscreenButton.addEventListener('click',()=>{
       if(document.fullscreenElement===previewFrame){void document.exitFullscreen();return;}
       void previewFrame.requestFullscreen().catch(error=>console.error('Không thể mở toàn màn hình kèm phụ đề:',error));
     });
     previewFrame.addEventListener('fullscreenchange',()=>{
-      const fullscreen=document.fullscreenElement===previewFrame;fullscreenButton.textContent=fullscreen?'⤢':'⛶';fullscreenButton.setAttribute('aria-label',fullscreen?'Thoát toàn màn hình':'Toàn màn hình');fullscreenButton.title=fullscreen?'Thoát toàn màn hình':'Toàn màn hình';
+      const fullscreen=document.fullscreenElement===previewFrame;fullscreenButton.setAttribute('aria-label',fullscreen?'Thoát toàn màn hình':'Toàn màn hình');fullscreenButton.title=fullscreen?'Thoát toàn màn hình':'Toàn màn hình';
       const engine=songRenderers.get(block.dataset.songId);if(engine)requestAnimationFrame(()=>void engine.resize(true));
     });
+    bindSongPlayer(block,previewVideo,previewFrame,player);
     block.addEventListener('toggle',()=>{if(block.open&&block.querySelector('[name="karaKid"]').value&&!block.dataset.karaLoaded)void restoreSongKara(block);});
     if(block.open&&block.querySelector('[name="karaKid"]').value)void restoreSongKara(block);
   }
@@ -509,13 +554,41 @@ function syncPublishSelection() {
   $('[data-action="batch-select-all"]').textContent=selectedSongIds.size===ids.size&&ids.size?'Bỏ chọn tất cả':'Chọn tất cả';
   const publish=$('[data-action="album-publish-selected"]');if(publish){publish.textContent='Xuất bản';publish.disabled=!selectedSongIds.size;}
 }
+function playerControlsHTML() {
+  return `<div class="song-player-controls" aria-label="Điều khiển video">
+    <button type="button" class="song-player-button" data-player="play" aria-label="Phát video" title="Phát"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg></button>
+    <time class="song-player-time" data-player="current">0:00</time>
+    <input class="song-player-seek" data-player="seek" type="range" min="0" max="1000" value="0" aria-label="Vị trí video" disabled/>
+    <time class="song-player-time" data-player="duration">0:00</time>
+    <div class="song-player-volume"><button type="button" class="song-player-button" data-player="volume" aria-label="Tắt tiếng" title="Âm lượng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="song-volume-wave" d="M16 9a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/></svg></button><input data-player="volume-level" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Âm lượng"/></div>
+    <button type="button" class="song-player-button" data-player="fullscreen" aria-label="Toàn màn hình" title="Toàn màn hình"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/></svg></button>
+    <div class="song-player-more-wrap"><button type="button" class="song-player-button" data-player="more" aria-label="Tùy chọn phát" title="Tùy chọn phát"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button><div class="song-player-menu" data-player="menu" hidden><span>Tốc độ phát</span>${[0.75,1,1.25,1.5,2].map(rate=>`<button type="button" data-rate="${rate}" aria-pressed="${rate===1}">${rate}×</button>`).join('')}</div></div>
+  </div>`;
+}
 function songEditorHTML(song,index,open=false) {
   const d=song.data,s=status(song),saved=drafts.some(e=>e.id===song.id);
   const isPublished=published.some(e=>e.id===song.id);
   const parentPublished=published.some(e=>e.id===song.parent_id&&e.kind==='series');
   const search=`<div class="field full song-kara-field"><span>Tìm video kara.moe</span><form class="song-kara-search"><div class="song-kara-searchbar"><input type="search" placeholder="Tên anime, OP/ED/insert hoặc tựa bài…" aria-label="Tìm video trên kara.moe"/><button type="submit" class="btn small song-kara-submit">Tìm</button></div></form><div class="song-kara-status muted" role="status">${d.karaKid?'Đã liên kết KID '+esc(d.karaKid):'Chọn kết quả để lấy video, nghệ sĩ và loại bài.'}</div><div class="song-kara-results" hidden></div></div>`;
-  return `<details class="panel song-editor ${isPublished?'song-published':'song-unpublished'}" data-song-id="${esc(song.id)}" ${open?'open':''}><summary class="song-summary"><span class="song-select-control"><input type="checkbox" data-select-song="${esc(song.id)}" aria-label="Chọn bài ${esc(d.title||index+1)}" ${selectedSongIds.has(song.id)?'checked':''}/></span><span class="song-summary-index">${index+1}</span><span class="song-summary-info"><strong class="song-summary-title">${esc(d.title||'Bài hát mới')}</strong><small>${esc(d.type||'MISC')}${d.artist?' · '+esc(d.artist):''}</small></span><span class="song-summary-status"><span class="badge ${isPublished?'live':'draft'}">${isPublished?'Đã xuất bản':'Chưa xuất bản'}</span><small class="song-edit-state">${saved?(isPublished&&s[0]==='draft'?'Có bản sửa nháp':''):'Chưa lưu'}</small></span><span class="song-chevron" aria-hidden="true">⌄</span></summary><div class="song-editor-body"><div class="form-grid">${search}${field('Tên bài hát *','title',d.title,'required')}${field('Nghệ sĩ *','artist',d.artist,'required')}<label class="field">Loại bài *<select name="type" required>${['OP','ED','INS','MV','MISC'].map(t=>'<option '+((d.type||'MISC')===t?'selected':'')+'>'+t+'</option>').join('')}</select></label>${field('Mùa / nhóm *','group',d.group||'','required')}${field('Thứ tự (tuỳ chọn)','order',d.order??'','type="number" min="0" step="any" placeholder="Để trống: theo thứ tự thêm"')}<input type="hidden" name="video" value="${esc(d.video||'')}"/><input type="hidden" name="karaKid" value="${esc(d.karaKid||'')}"/><section class="song-preview-section field full"><div class="song-preview-head"><strong>Xem trước video + ASS</strong><label class="btn small song-ass-label">Nạp .ass<input type="file" accept=".ass,text/plain" class="song-ass-file" hidden/></label><a class="song-ass-source" hidden target="_blank" rel="noreferrer">Tải ASS gốc ↗</a></div><div class="song-preview-frame"><video class="song-preview-video" controls controlslist="nofullscreen" playsinline preload="metadata"></video><div class="song-preview-empty">Tìm và chọn video kara.moe để xem trước</div></div><small class="song-render-status muted">${d.karaKid?'Đang khôi phục video và ASS…':'Chờ video và phụ đề ASS'}</small></section><label class="field full">Lời bài hát<textarea name="body" spellcheck="false" rows="14" aria-label="Lời bài hát ${esc(d.title||index+1)}">\n${esc(d.body)}</textarea></label></div><div class="editor-footer">${isPublished?'':button('Lưu nháp bài này','album-save',song.id,'small')}${parentPublished?button(isPublished?'Cập nhật bản công khai':'Xuất bản bài này','album-publish',song.id,'small'):'<button type="button" class="btn small" disabled title="Xuất bản anime trước khi công khai bài hát">Xuất bản · Anime chưa công khai</button>'}${saved&&isPublished?button('Gỡ xuất bản','album-unpublish',song.id,'small'):''}${button('Xoá bài hát','album-delete',song.id,'small danger')}</div></div></details>`;
-}function readAlbum(validate = true) {
+  return `<details class="panel song-editor ${isPublished?'song-published':'song-unpublished'}" data-song-id="${esc(song.id)}" ${open?'open':''}>
+    <summary class="song-summary"><span class="song-select-control"><input type="checkbox" data-select-song="${esc(song.id)}" aria-label="Chọn bài ${esc(d.title||index+1)}" ${selectedSongIds.has(song.id)?'checked':''}/></span><span class="song-summary-index">${index+1}</span><span class="song-summary-info"><strong class="song-summary-title">${esc(d.title||'Bài hát mới')}</strong><small>${esc(d.type||'MISC')}${d.artist?' · '+esc(d.artist):''}</small></span><span class="song-summary-status"><span class="badge ${isPublished?'live':'draft'}">${isPublished?'Đã xuất bản':'Chưa xuất bản'}</span><small class="song-edit-state">${saved?(isPublished&&s[0]==='draft'?'Có bản sửa nháp':''):'Chưa lưu'}</small></span><span class="song-chevron" aria-hidden="true">⌄</span></summary>
+    <div class="song-editor-body"><div class="form-grid">${search}${field('Tên bài hát *','title',d.title,'required')}${field('Nghệ sĩ *','artist',d.artist,'required')}
+      <label class="field">Loại bài *<select name="type" required>${['OP','ED','INS','MV','MISC'].map(t=>'<option '+((d.type||'MISC')===t?'selected':'')+'>'+t+'</option>').join('')}</select></label>
+      ${field('Mùa / nhóm *','group',d.group||'','required')}${field('Thứ tự (tuỳ chọn)','order',d.order??'','type="number" min="0" step="any" placeholder="Để trống: theo thứ tự thêm"')}
+      <input type="hidden" name="video" value="${esc(d.video||'')}"/><input type="hidden" name="karaKid" value="${esc(d.karaKid||'')}"/>
+      <section class="song-preview-section field full"><div class="song-preview-head"><strong>Xem trước video + ASS</strong></div>
+        <div class="song-preview-frame"><video class="song-preview-video" playsinline preload="metadata" tabindex="0"></video><div class="song-preview-empty">Tìm và chọn video kara.moe để xem trước</div>${playerControlsHTML()}</div>
+        <div class="song-asset-toolbar" aria-label="Phụ đề và font">
+          <div class="song-asset-card" data-asset="ass"><span class="song-asset-icon" aria-hidden="true">ASS</span><span class="song-asset-copy"><strong>Phụ đề</strong><small class="song-ass-file-name">Chưa có file ASS</small></span><a class="song-ass-source" hidden target="_blank" rel="noreferrer">ASS gốc ↗</a><button type="button" class="song-file-trigger song-ass-trigger">Nạp file</button><input type="file" accept=".ass,text/plain" class="song-ass-file" hidden/></div>
+          <div class="song-asset-card" data-asset="font"><span class="song-asset-icon song-font-icon" aria-hidden="true">Aa</span><span class="song-asset-copy"><strong>Font chữ</strong><small class="song-font-file-name">Chưa có font riêng</small></span><button type="button" class="song-file-trigger song-font-trigger">Thêm font</button><input type="file" accept=".ttf,.otf,font/ttf,font/otf" class="song-font-files" multiple hidden/></div>
+        </div>
+        <small class="song-render-status muted">${d.karaKid?'Đang khôi phục video và ASS…':'Chờ video và phụ đề ASS'}</small>
+      </section>
+      <label class="field full">Lời bài hát<textarea name="body" spellcheck="false" rows="14" aria-label="Lời bài hát ${esc(d.title||index+1)}">\n${esc(d.body)}</textarea></label>
+    </div><div class="editor-footer">${isPublished?'':button('Lưu nháp bài này','album-save',song.id,'small')}${parentPublished?button(isPublished?'Cập nhật bản công khai':'Xuất bản bài này','album-publish',song.id,'small'):'<button type="button" class="btn small" disabled title="Xuất bản anime trước khi công khai bài hát">Xuất bản · Anime chưa công khai</button>'}${saved&&isPublished?button('Gỡ xuất bản','album-unpublish',song.id,'small'):''}${button('Xoá bài hát','album-delete',song.id,'small danger')}</div></div>
+  </details>`;
+}
+function readAlbum(validate = true) {
   const rows=[...main.querySelectorAll('[data-song-id]')].map(block=>({id:block.dataset.songId,data:Object.fromEntries([...block.querySelectorAll('[name]')].map(input=>[input.name,input.value]))}));
   try { return mergeAlbumRows(albumSeriesId,albumRows,rows,{validate}); }
   catch(error){if(error.entryId)revealSong(error.entryId);throw error;}
