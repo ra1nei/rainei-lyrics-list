@@ -712,6 +712,10 @@ document.addEventListener('click',e=>{
 function handleHistoryNavigation() {
   // Native fragment navigation already scrolls to the song; keep the DOM intact.
   if (location.pathname + location.search === renderedRouteKey) return;
+  if(dirty&&!confirm('Bỏ các thay đổi chưa lưu?')){
+    history.pushState(history.state,'',renderedRouteKey);
+    return;
+  }
   return route();
 }
 window.addEventListener('popstate',handleHistoryNavigation);
