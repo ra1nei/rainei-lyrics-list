@@ -11,10 +11,12 @@ body .song-preview-head { display: flex; align-items: center; gap: 12px; margin-
 body .song-font-label { position: relative; overflow: hidden; cursor: pointer; }
 body .song-font-files { display: none; }
 body .song-preview-head strong { margin-right: auto; }
+body .song-preview-fullscreen { flex: 0 0 auto; min-width: 38px; padding-inline: 10px; font-size: 17px; line-height: 1; }
 body .song-ass-label { position: relative; cursor: pointer; overflow: hidden; }\nbody .song-ass-file { display: none; }
 body .song-ass-source { color: var(--accent); font-size: 11px; }
 body .song-preview-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 7px; background: #05080d; }
 body .song-preview-video { display: block; width: 100%; height: 100%; object-fit: contain; }
+body .song-preview-video::-webkit-media-controls-fullscreen-button { display: none; }
 body .song-preview-frame:fullscreen { width: 100vw; height: 100vh; max-height: none; aspect-ratio: auto; display: grid; place-items: center; border-radius: 0; background: #000; }
 body .song-preview-frame:fullscreen > .song-preview-video { width: 100vw; height: 100vh; max-height: 100vh; }
 body .song-preview-frame:fullscreen > .JASSUB { z-index: 2; }
