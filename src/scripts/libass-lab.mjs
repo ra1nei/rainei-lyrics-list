@@ -5,6 +5,7 @@ import wasmWorkerUrl from 'jassub/dist/wasm/jassub-worker.js?url';
 import modernWasmUrl from 'jassub/dist/wasm/jassub-worker-modern.wasm?url';
 import modernWasmWorkerUrl from 'jassub/dist/wasm/jassub-worker-modern.js?url';
 import defaultFontUrl from 'jassub/dist/default.woff2?url';
+import fuzzyBubblesFontUrl from '../assets/fonts/FuzzyBubbles-Regular.ttf?url';
 import { searchKara } from '../lib/kara-api.mjs';
 
 const API = 'https://kara.moe/api';
@@ -248,7 +249,7 @@ async function renderTrack({ recreate = false } = {}) {
         wasmWorkerUrl,
         modernWasmUrl,
         modernWasmWorkerUrl,
-        availableFonts: { 'liberation sans': defaultFontUrl },
+        availableFonts: { 'liberation sans': defaultFontUrl, 'fuzzy bubbles': fuzzyBubblesFontUrl },
         libassMemoryLimit: 128,
         libassGlyphLimit: 5000,
       });

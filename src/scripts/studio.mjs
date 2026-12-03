@@ -11,6 +11,7 @@ import wasmWorkerUrl from 'jassub/dist/wasm/jassub-worker.js?url';
 import modernWasmUrl from 'jassub/dist/wasm/jassub-worker-modern.wasm?url';
 import modernWasmWorkerUrl from 'jassub/dist/wasm/jassub-worker-modern.js?url';
 import defaultFontUrl from 'jassub/dist/default.woff2?url';
+import fuzzyBubblesFontUrl from '../assets/fonts/FuzzyBubbles-Regular.ttf?url';
 import '../styles/admin.css';
 import '../styles/admin-width.css';
 import '../styles/colors.css';
@@ -66,7 +67,7 @@ async function renderSongAss(block, track, recreate=false) {
   if(!track||!video.videoWidth)return;
   try {
     let engine=songRenderers.get(id);
-    if(!engine||recreate){if(engine){songRenderers.delete(id);await engine.destroy();}engine=new JASSUB({video,subContent:track,workerUrl,wasmUrl,wasmWorkerUrl,modernWasmUrl,modernWasmWorkerUrl,availableFonts:{'liberation sans':defaultFontUrl},libassMemoryLimit:128,libassGlyphLimit:5000});songRenderers.set(id,engine);await engine.ready;}
+    if(!engine||recreate){if(engine){songRenderers.delete(id);await engine.destroy();}engine=new JASSUB({video,subContent:track,workerUrl,wasmUrl,wasmWorkerUrl,modernWasmUrl,modernWasmWorkerUrl,availableFonts:{'liberation sans':defaultFontUrl,'fuzzy bubbles':fuzzyBubblesFontUrl},libassMemoryLimit:128,libassGlyphLimit:5000});songRenderers.set(id,engine);await engine.ready;}
     else await engine.renderer.setTrack(track);
     await engine.manualRender(songFrame(video),true);
     block.querySelector('.song-render-status').textContent='ASS đang render trực tiếp';
