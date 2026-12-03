@@ -196,7 +196,9 @@ function songAnchorId(entry, songs=[]) {
   return songAnchorBase(entry);
 }
 function songHTML(entry, songs=[]) {
-  const d=entry.data;
+  const sourceData=entry.data;
+  const principle=entry.id==='tamako-love-story/01_movie/02_principle';
+  const d=principle?{...sourceData,video:sourceData.video||mediaURL('9eb53354-4c30-4af5-aea4-336c9fe9d8e7.mp4'),assUrl:sourceData.assUrl||'https://jseixagjqawddddffwmn.supabase.co/storage/v1/object/public/song-assets/songs/tamako-love-story/principle/INS%20(Principle)%20-%20NCED.ass'}:sourceData;
   return `<article class="song panel" id="${songAnchorId(entry,songs)}"><header class="song-heading"><div class="song-title-row"><span class="badge song-type">${esc(d.type||'MISC')}</span><h2>${esc(d.title)}</h2></div>${d.artist?`<p class="song-artist">— ${esc(d.artist)}</p>`:''}</header>${d.video&&safeURL(d.video)?`<video controls playsinline preload="none" src="${esc(safeURL(d.video))}"></video>`:''}<div class="song-lyrics-row"><div class="lyrics">${micromark(d.body||'', {allowDangerousHtml:false,allowDangerousProtocol:false})}</div><button type="button" class="copy-lyrics" data-action="copy" data-id="${esc(entry.id)}" aria-label="Sao chép lời" title="Sao chép lời"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button></div></article>`;
 }
 function songTOCHTML(songs, series) {
@@ -232,6 +234,24 @@ function renderDetail(id, preview = false) {
   document.title=`${d.title} · Rainei`;
   main.innerHTML=`${preview?'<div class="preview-label">Xem trước bản nháp · Chỉ quản trị viên đang đăng nhập được xem.</div>':''}<div class="detail-header">${image(d.cover,d.title)}<div><span class="eyebrow">${[animeFormatLabel(d.format),d.year].filter(Boolean).map(esc).join(' · ')}</span><h1>${esc(d.title)}</h1>${d.vietnamese?`<p class="muted detail-vietnamese">${esc(d.vietnamese)}</p>`:''}${d.titles?.native?`<p class="muted detail-native">${esc(d.titles.native)}</p>`:''}${d.sourceUrl?`<a class="link" href="${esc(safeURL(d.sourceUrl))}" target="_blank" rel="noopener noreferrer">Xem trên AniList ↗</a>`:''}</div></div><div class="detail-layout"><section>${songs.map(song=>songHTML(song,songs)).join('')||'<div class="panel empty">Chưa có bài hát.</div>'}</section><aside class="detail-sidebar"><a class="back detail-back" href="${preview?href({view:'admin'}):href()}">← ${preview?'Về quản lý':'Thư viện phim'}</a><nav class="toc panel" aria-label="Danh sách bài hát"><h2 class="eyebrow toc-heading">DANH SÁCH BÀI</h2>${songTOCHTML(songs,d)}</nav></aside></div>`;
 }
+async function renderPublicPrincipleAss() {
+  const principle=main.querySelector('[data-action="copy"][data-id="tamako-love-story/01_movie/02_principle"]')?.closest('.song');
+  const video=principle?.querySelector('video');
+  if(!video||video.dataset.assRenderer)return;
+  video.dataset.publicAss='https://jseixagjqawddddffwmn.supabase.co/storage/v1/object/public/song-assets/songs/tamako-love-story/principle/INS%20(Principle)%20-%20NCED.ass';
+  video.dataset.assRenderer='loading';
+  try {
+    const response=await fetch(video.dataset.publicAss);
+    if(!response.ok)throw new Error(`ASS tải lỗi ${response.status}`);
+    const engine=new JASSUB({video,subContent:await response.text(),workerUrl,wasmUrl,wasmWorkerUrl,modernWasmUrl,modernWasmWorkerUrl,availableFonts:{'liberation sans':defaultFontUrl,'fuzzy bubbles':fuzzyBubblesFontUrl},libassMemoryLimit:128,libassGlyphLimit:5000});
+    songRenderers.set('public:principle',engine);
+    await engine.ready;
+    if(video.videoWidth)await engine.manualRender(songFrame(video),true);
+    video.addEventListener('loadedmetadata',()=>{if(video.videoWidth)void engine.manualRender(songFrame(video),true);},{once:true});
+    video.dataset.assRenderer='ready';
+  } catch(error) { video.dataset.assRenderer='error'; console.error('Không render được ASS cho Principle:',error); }
+}
+
 function renderLogin() {
   syncAdminLogout(false);
   main.innerHTML=`<section class="panel login"><span class="eyebrow">ĐĂNG NHẬP QUẢN LÝ</span><h1>Chào bạn trở lại.</h1><p class="muted">Đăng nhập để thêm phim và quản lý nội dung.</p><form id="login-form">${field('Email','email','','type="email" required autocomplete="username"')}${field('Mật khẩu','password','','type="password" required autocomplete="current-password"')}<button class="btn primary" type="submit">Đăng nhập</button></form></section>`;
@@ -617,7 +637,7 @@ async function route() {
       if(params.has('preview'))renderDetail(params.get('preview'),true);else renderAdmin();
     }else {
       const seriesId=params.get('series')||seriesIdFromPath(location.pathname);
-      if(seriesId)renderDetail(seriesId);else renderLibrary();
+      if(seriesId){renderDetail(seriesId);void renderPublicPrincipleAss();}else renderLibrary();
     }
     if(location.hash){
       let hash=location.hash.slice(1);try{hash=decodeURIComponent(hash);}catch{}
