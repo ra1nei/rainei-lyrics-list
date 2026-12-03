@@ -62,12 +62,17 @@ async function destroySongRenderers() {
   await Promise.all(engines.map(async engine=>{try{await engine.destroy();}catch{/* Renderer may already be disposed. */}}));
 }
 function songFrame(video) { return { expectedDisplayTime: performance.now(), width: video.videoWidth||1920, height: video.videoHeight||1080, mediaTime: video.currentTime||0 }; }
+function songAvailableFonts(block) {
+  let fonts=[];try{fonts=JSON.parse(block.querySelector('[name="fontFiles"]')?.value||'[]');}catch{}
+  return {'liberation sans':defaultFontUrl,...Object.fromEntries(fonts.filter(font=>font.family&&font.path).map(font=>[font.family.toLowerCase(),store.publicAssetURL(font.path)]))};
+}
 async function renderSongAss(block, track, recreate=false) {
   const video=block.querySelector('.song-preview-video'), id=block.dataset.songId;
   if(!track||!video.videoWidth)return;
+  block.dataset.assContent=track;
   try {
     let engine=songRenderers.get(id);
-    if(!engine||recreate){if(engine){songRenderers.delete(id);await engine.destroy();}engine=new JASSUB({video,subContent:track,workerUrl,wasmUrl,wasmWorkerUrl,modernWasmUrl,modernWasmWorkerUrl,availableFonts:{'liberation sans':defaultFontUrl,'fuzzy bubbles':fuzzyBubblesFontUrl},libassMemoryLimit:128,libassGlyphLimit:5000});songRenderers.set(id,engine);await engine.ready;}
+    if(!engine||recreate){if(engine){songRenderers.delete(id);await engine.destroy();}engine=new JASSUB({video,subContent:track,workerUrl,wasmUrl,wasmWorkerUrl,modernWasmUrl,modernWasmWorkerUrl,availableFonts:songAvailableFonts(block),libassMemoryLimit:128,libassGlyphLimit:5000});songRenderers.set(id,engine);await engine.ready;}
     else await engine.renderer.setTrack(track);
     await engine.manualRender(songFrame(video),true);
     block.querySelector('.song-render-status').textContent='ASS đang render trực tiếp';
@@ -75,7 +80,7 @@ async function renderSongAss(block, track, recreate=false) {
 }
 function syncEditorDirty() { dirty = animeDirty || songsDirty; }
 function songsHaveChanges(rows) {
-  const editable=data=>['title','artist','type','group','order','video','karaKid','body'].map(key=>key==='order'?(data[key]==null||data[key]===''?'':String(Number(data[key]))):String(data[key]??(key==='type'?'MISC':'')).replace(/\r\n?/g,'\n'));
+  const editable=data=>['title','artist','type','group','order','video','karaKid','assPath','fontFiles','body'].map(key=>key==='order'?(data[key]==null||data[key]===''?'':String(Number(data[key]))):String(data[key]??(key==='type'?'MISC':'')).replace(/\r\n?/g,'\n'));
   return rows.some(row=>{const saved=drafts.find(entry=>entry.id===row.id);return !saved||JSON.stringify(editable(saved.data))!==JSON.stringify(editable(row.data));});
 }
 let publishSelectionMode = false, selectionSeriesId = null, selectedSongIds = new Set();
@@ -234,38 +239,37 @@ function renderDetail(id, preview = false) {
   document.title=`${d.title} · Rainei`;
   main.innerHTML=`${preview?'<div class="preview-label">Xem trước bản nháp · Chỉ quản trị viên đang đăng nhập được xem.</div>':''}<div class="detail-header">${image(d.cover,d.title)}<div><span class="eyebrow">${[animeFormatLabel(d.format),d.year].filter(Boolean).map(esc).join(' · ')}</span><h1>${esc(d.title)}</h1>${d.vietnamese?`<p class="muted detail-vietnamese">${esc(d.vietnamese)}</p>`:''}${d.titles?.native?`<p class="muted detail-native">${esc(d.titles.native)}</p>`:''}${d.sourceUrl?`<a class="link" href="${esc(safeURL(d.sourceUrl))}" target="_blank" rel="noopener noreferrer">Xem trên AniList ↗</a>`:''}</div></div><div class="detail-layout"><section>${songs.map(song=>songHTML(song,songs)).join('')||'<div class="panel empty">Chưa có bài hát.</div>'}</section><aside class="detail-sidebar"><a class="back detail-back" href="${preview?href({view:'admin'}):href()}">← ${preview?'Về quản lý':'Thư viện phim'}</a><nav class="toc panel" aria-label="Danh sách bài hát"><h2 class="eyebrow toc-heading">DANH SÁCH BÀI</h2>${songTOCHTML(songs,d)}</nav></aside></div>`;
 }
-async function renderPublicPrincipleAss() {
-  const principle=main.querySelector('[data-action="copy"][data-id="tamako-love-story/01_movie/02_principle"]')?.closest('.song');
-  const video=principle?.querySelector('video');
-  if(!video||video.dataset.assRenderer)return;
-  const stage=document.createElement('div');stage.className='song-video-stage';video.before(stage);stage.append(video);
-  video.removeAttribute('controlslist');
-  video.tabIndex=0;
-  let redirectingFullscreen=false;
-  const toggleFullscreen=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await stage.requestFullscreen();}catch(error){console.error('Không thể mở toàn màn hình:',error);}};
-  stage.addEventListener('click',()=>video.focus());
-  video.addEventListener('keydown',event=>{if(event.key.toLowerCase()==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();void toggleFullscreen();}});
-  document.addEventListener('fullscreenchange',()=>{
-    if(document.fullscreenElement===video&&!redirectingFullscreen){
-      redirectingFullscreen=true;
-      void document.exitFullscreen().then(()=>stage.requestFullscreen()).catch(error=>console.error('Không thể phóng toàn khung video:',error)).finally(()=>{redirectingFullscreen=false;});
-      return;
-    }
-    const active=songRenderers.get('public:principle');
-    if(active)requestAnimationFrame(()=>void active.resize(true));
-  });
-  video.dataset.publicAss='https://jseixagjqawddddffwmn.supabase.co/storage/v1/object/public/song-assets/songs/tamako-love-story/principle/INS%20(Principle)%20-%20NCED.ass';
-  video.dataset.assRenderer='loading';
-  try {
-    const response=await fetch(video.dataset.publicAss);
-    if(!response.ok)throw new Error(`ASS tải lỗi ${response.status}`);
-    const engine=new JASSUB({video,subContent:await response.text(),workerUrl,wasmUrl,wasmWorkerUrl,modernWasmUrl,modernWasmWorkerUrl,availableFonts:{'liberation sans':defaultFontUrl,'fuzzy bubbles':fuzzyBubblesFontUrl},libassMemoryLimit:128,libassGlyphLimit:5000});
-    songRenderers.set('public:principle',engine);
-    await engine.ready;
-    if(video.videoWidth)await engine.manualRender(songFrame(video),true);
-    video.addEventListener('loadedmetadata',()=>{if(video.videoWidth)void engine.manualRender(songFrame(video),true);},{once:true});
-    video.dataset.assRenderer='ready';
-  } catch(error) { video.dataset.assRenderer='error'; console.error('Không render được ASS cho Principle:',error); }
+async function bindPublicSongAssets() {
+  for(const article of main.querySelectorAll('.song')){
+    const id=article.querySelector('[data-action="copy"]')?.dataset.id;
+    const entry=published.find(item=>item.id===id&&item.kind==='song');
+    if(!entry)continue;
+    const isPrinciple=id==='tamako-love-story/01_movie/02_principle';
+    const fallbackAss='https://jseixagjqawddddffwmn.supabase.co/storage/v1/object/public/song-assets/songs/tamako-love-story/principle/INS%20(Principle)%20-%20NCED.ass';
+    const assUrl=entry.data.assUrl||(entry.data.assPath?store.publicAssetURL(entry.data.assPath):isPrinciple?fallbackAss:'');
+    if(!assUrl)continue;
+    const video=article.querySelector('video');if(!video)continue;
+    let fonts=[];try{fonts=typeof entry.data.fontFiles==='string'?JSON.parse(entry.data.fontFiles):entry.data.fontFiles||[];}catch{}
+    const availableFonts={'liberation sans':defaultFontUrl,...(isPrinciple?{'fuzzy bubbles':fuzzyBubblesFontUrl}:{}),...Object.fromEntries(fonts.filter(font=>font.family&&font.path).map(font=>[font.family.toLowerCase(),store.publicAssetURL(font.path)]))};
+    const stage=document.createElement('div');stage.className='song-video-stage';video.before(stage);stage.append(video);video.tabIndex=0;
+    let redirecting=false;
+    const toggleFullscreen=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await stage.requestFullscreen();}catch(error){console.error('Không thể mở toàn màn hình:',error);}};
+    stage.addEventListener('click',()=>video.focus());
+    video.addEventListener('keydown',event=>{if(event.key.toLowerCase()==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();void toggleFullscreen();}});
+    const engineKey=`public:${id}`;
+    document.addEventListener('fullscreenchange',()=>{
+      if(document.fullscreenElement===video&&!redirecting){redirecting=true;void document.exitFullscreen().then(()=>stage.requestFullscreen()).catch(error=>console.error('Không thể phóng toàn khung video:',error)).finally(()=>{redirecting=false;});return;}
+      const engine=songRenderers.get(engineKey);if(engine)requestAnimationFrame(()=>void engine.resize(true));
+    });
+    video.dataset.assRenderer='loading';
+    try {
+      const response=await fetch(assUrl);if(!response.ok)throw new Error(`ASS tải lỗi ${response.status}`);
+      const engine=new JASSUB({video,subContent:await response.text(),workerUrl,wasmUrl,wasmWorkerUrl,modernWasmUrl,modernWasmWorkerUrl,availableFonts,libassMemoryLimit:128,libassGlyphLimit:5000});
+      songRenderers.set(engineKey,engine);await engine.ready;
+      if(video.videoWidth)await engine.manualRender(songFrame(video),true);
+      video.addEventListener('loadedmetadata',()=>{if(video.videoWidth)void engine.manualRender(songFrame(video),true);},{once:true});video.dataset.assRenderer='ready';
+    } catch(error) { video.dataset.assRenderer='error';console.error(`Không render được ASS cho ${entry.data.title}:`,error); }
+  }
 }
 
 function renderLogin() {
@@ -426,6 +430,11 @@ function renderAlbum(entry, rows, openIds=new Set()) {
 }
 function bindSongKaraEditors() {
   for(const block of main.querySelectorAll('details[data-song-id]')) {
+    const entry=albumRows.find(song=>song.id===block.dataset.songId);
+    for(const [name,value] of [['assPath',entry?.data.assPath||''],['fontFiles',typeof entry?.data.fontFiles==='string'?entry.data.fontFiles:JSON.stringify(entry?.data.fontFiles||[])]]){
+      if(!block.querySelector(`[name="${name}"]`)){const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;block.querySelector('.song-editor-body').append(input);}
+    }
+    const fontLabel=document.createElement('label');fontLabel.className='btn small song-font-label';fontLabel.textContent='Nạp font';const fontInput=document.createElement('input');fontInput.type='file';fontInput.accept='.ttf,.otf,font/ttf,font/otf';fontInput.multiple=true;fontInput.hidden=true;fontInput.className='song-font-files';fontLabel.append(fontInput);block.querySelector('.song-preview-head').append(fontLabel);
     const searchForm=block.querySelector('.song-kara-search'), searchInput=searchForm.querySelector('input'), results=block.querySelector('.song-kara-results');
     let searchTimer=0,searchVersion=0;
     const runSearch=async()=>{
@@ -438,7 +447,8 @@ function bindSongKaraEditors() {
     searchInput.addEventListener('input',()=>{clearTimeout(searchTimer);searchVersion++;if(searchInput.value.trim().length<2){results.hidden=true;block.querySelector('.song-kara-status').textContent='Nhập ít nhất 2 ký tự để tìm trên kara.moe.';return;}block.querySelector('.song-kara-status').textContent='';searchTimer=setTimeout(()=>void runSearch(),400);});
     searchInput.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();clearTimeout(searchTimer);void runSearch();}});
     results.addEventListener('click',event=>{const result=event.target.closest('[data-kid]');if(result)void selectKaraForSong(block,result.dataset.kid);});
-    block.querySelector('.song-ass-file').addEventListener('change',async event=>{const file=event.target.files?.[0];if(!file)return;try{await renderSongAss(block,await file.text(),true);}catch(error){block.querySelector('.song-render-status').textContent=error.message;}event.target.value='';});
+    block.querySelector('.song-ass-file').addEventListener('change',async event=>{const file=event.target.files?.[0];if(!file)return;const status=block.querySelector('.song-render-status');try{status.textContent='Đang tải ASS lên Supabase…';const path=await store.uploadSongAsset(block.dataset.songId,file,'ass');block.querySelector('[name="assPath"]').value=path;block.querySelector('[name="assPath"]').dispatchEvent(new Event('input',{bubbles:true}));await renderSongAss(block,await file.text(),true);status.textContent=`Đã tải ${file.name} lên · nhớ lưu bài hát để giữ đường dẫn.`;}catch(error){status.textContent=error.message||'Không tải được ASS lên Supabase.';}event.target.value='';});
+    fontInput.addEventListener('change',async event=>{const files=[...(event.target.files||[])];if(!files.length)return;const status=block.querySelector('.song-render-status'),pathInput=block.querySelector('[name="fontFiles"]');try{const fonts=JSON.parse(pathInput.value||'[]');status.textContent=`Đang tải ${files.length} font lên Supabase…`;for(const file of files){const path=await store.uploadSongAsset(block.dataset.songId,file,'fonts');const name=file.name.replace(/\.(ttf|otf)$/i,'').replace(/[-_ ]+(regular|book|medium|bold|italic|light|semibold|variable)$/i,'').replace(/([a-z])([A-Z])/g,'$1 $2').trim().toLowerCase();fonts.push({family:name,path,name:file.name});}pathInput.value=JSON.stringify(fonts);pathInput.dispatchEvent(new Event('input',{bubbles:true}));if(block.dataset.assContent)await renderSongAss(block,block.dataset.assContent,true);status.textContent=`Đã tải ${files.length} font lên · nhớ lưu bài hát để giữ đường dẫn.`;}catch(error){status.textContent=error.message||'Không tải được font lên Supabase.';}event.target.value='';});
     block.querySelector('.song-preview-video').addEventListener('seeked',()=>{const engine=songRenderers.get(block.dataset.songId);if(engine)void engine.manualRender(songFrame(block.querySelector('video')),true);});
     block.addEventListener('toggle',()=>{if(block.open&&block.querySelector('[name="karaKid"]').value&&!block.dataset.karaLoaded)void restoreSongKara(block);});
     if(block.open&&block.querySelector('[name="karaKid"]').value)void restoreSongKara(block);
@@ -453,7 +463,7 @@ async function selectKaraForSong(block,kid) {
     for(const input of [block.querySelector('[name="video"]'),block.querySelector('[name="karaKid"]'),block.querySelector('[name="artist"]'),typeSelect])input.dispatchEvent(new Event('input',{bubbles:true}));
     block.querySelector('.song-summary-info small').textContent=`${typeSelect.value}${karaArtist(kara)?' · '+karaArtist(kara):''}`;
     block.querySelector('.song-preview-empty').hidden=true;const video=block.querySelector('.song-preview-video');video.src=mediaURL(kara.mediafile);video.load();block.dataset.karaLoaded=kid;
-    const ass=await fetchKaraAss(kara);const source=block.querySelector('.song-ass-source');if(ass.filename){source.href=lyricsURL(ass.filename);source.hidden=false;}
+    const savedAssPath=block.querySelector('[name="assPath"]')?.value;const ass=savedAssPath?{filename:'ASS đã lưu',content:await(await fetch(store.publicAssetURL(savedAssPath))).text()}:await fetchKaraAss(kara);const source=block.querySelector('.song-ass-source');if(ass.filename){source.href=savedAssPath?store.publicAssetURL(savedAssPath):lyricsURL(ass.filename);source.hidden=false;}
     statusEl.textContent=`${resultTitle(kara)} · ${kara.mediafile}`;
     await new Promise((resolve,reject)=>{if(video.readyState>=1)return resolve();video.addEventListener('loadedmetadata',resolve,{once:true});video.addEventListener('error',()=>reject(new Error('Trình duyệt không phát được video kara.moe.')),{once:true});});
     if(ass.content)await renderSongAss(block,ass.content,true);else block.querySelector('.song-render-status').textContent='Video sẵn sàng · bài này chưa có ASS mặc định; nạp file .ass của bạn.';
@@ -653,7 +663,7 @@ async function route() {
       if(params.has('preview'))renderDetail(params.get('preview'),true);else renderAdmin();
     }else {
       const seriesId=params.get('series')||seriesIdFromPath(location.pathname);
-      if(seriesId){renderDetail(seriesId);void renderPublicPrincipleAss();}else renderLibrary();
+      if(seriesId){renderDetail(seriesId);void bindPublicSongAssets();}else renderLibrary();
     }
     if(location.hash){
       let hash=location.hash.slice(1);try{hash=decodeURIComponent(hash);}catch{}

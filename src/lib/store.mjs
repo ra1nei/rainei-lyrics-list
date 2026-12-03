@@ -15,13 +15,34 @@ export function createStore({ url, key, storage = sessionStorage, fetcher = fetc
   const dbUrl = url.replace(/\/$/, '');
   let session; try { session = JSON.parse(storage.getItem('rainei-session')); } catch { session = null; }
   function saveSession(value) { session = value; if (value) storage.setItem('rainei-session', JSON.stringify(value)); else storage.removeItem('rainei-session'); }
-  async function request(path, options = {}, authenticated = false) {
-    if (authenticated && !session) throw new Error('Bạn cần đăng nhập.');
-    if (authenticated && session.expires_at * 1000 < Date.now() + 60000) {
+  async function refreshSession() {
+    if (!session) throw new Error('Bạn cần đăng nhập quản lý để tải tài nguyên lên.');
+    if (session.expires_at * 1000 < Date.now() + 60000) {
       const refreshed = await fetcher(`${dbUrl}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: session.refresh_token }) });
       if (!refreshed.ok) { saveSession(null); throw new Error('Phiên đăng nhập hết hạn. Hãy đăng nhập lại.'); }
       saveSession(await refreshed.json());
     }
+    return session;
+  }
+  function publicAssetURL(path) {
+    return `${dbUrl}/storage/v1/object/public/song-assets/${String(path).split('/').map(encodeURIComponent).join('/')}`;
+  }
+  async function uploadSongAsset(songId, file, kind) {
+    const auth = await refreshSession();
+    const safeName = String(file.name || 'asset').normalize('NFKC').replace(/[\\/]+/g, '-').replace(/[^\p{L}\p{N}._ -]+/gu, '-').trim() || 'asset';
+    const idPath = String(songId).split('/').map(encodeURIComponent).join('/');
+    const path = `songs/${idPath}/${kind}/${crypto.randomUUID()}-${safeName}`;
+    const objectPath = path.split('/').map(encodeURIComponent).join('/');
+    const response = await fetcher(`${dbUrl}/storage/v1/object/song-assets/${objectPath}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${auth.access_token}`, 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': 'false' }, body: file });
+    if (!response.ok) {
+      let detail=''; try { const body=await response.json(); detail=body.message||body.error||''; } catch {}
+      throw new Error(detail || `Không tải được file lên Supabase (${response.status}). Kiểm tra bucket và policy upload.`);
+    }
+    return path;
+  }
+  async function request(path, options = {}, authenticated = false) {
+    if (authenticated && !session) throw new Error('Bạn cần đăng nhập.');
+    if (authenticated) await refreshSession();
     const authorization = authenticated ? { Authorization: `Bearer ${session.access_token}` } : key.startsWith('sb_publishable_') ? {} : { Authorization: `Bearer ${key}` };
     const response = await fetcher(`${dbUrl}${path}`, { ...options, headers: { apikey: key, ...authorization, 'Content-Type': 'application/json', ...options.headers } });
     const raw = await response.text(); let body; try { body = raw ? JSON.parse(raw) : null; } catch { body = null; }
@@ -43,6 +64,8 @@ export function createStore({ url, key, storage = sessionStorage, fetcher = fetc
   }
   return {
     get signedIn() { return Boolean(session); },
+    publicAssetURL,
+    uploadSongAsset,
     async login(email, password) { saveSession(await request('/auth/v1/token?grant_type=password', { method: 'POST', body: JSON.stringify({ email, password }) })); },
     async logout() { try { if (session) await request('/auth/v1/logout', { method: 'POST' }, true); } finally { saveSession(null); } },
     async listPublic() { return publicEntries(await listAll('published_entries')); },
